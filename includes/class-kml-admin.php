@@ -134,10 +134,23 @@ final class KML_Admin {
 				<?php endif; ?>
 			</p>
 
+			<?php if ( $status['stats']['started_at'] ) : ?>
+				<p>
+					<?php
+					$stats = $status['stats'];
+					echo esc_html( sprintf(
+						/* translators: 1: files, 2: inserts, 3: post updates, 4: unchanged files, 5: metadata writes, 6: folder assignments, 7: errors. */
+						__( 'Run totals: %1$d files; %2$d inserted; %3$d posts updated; %4$d unchanged; %5$d metadata writes; %6$d folder assignments; %7$d errors.', 'kuhmann-midi-library' ),
+						$stats['files'], $stats['inserted'], $stats['updated'], $stats['unchanged'], $stats['metadata_writes'], $stats['taxonomy_writes'], $stats['errors']
+					) );
+					?>
+				</p>
+			<?php endif; ?>
+
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="kml_start_index" />
 				<?php wp_nonce_field( 'kml_start_index' ); ?>
-				<?php submit_button( __( 'Start / Rebuild Index', 'kuhmann-midi-library' ), 'primary' ); ?>
+				<?php submit_button( __( 'Start / Resume Index', 'kuhmann-midi-library' ), 'primary' ); ?>
 			</form>
 
 			<p class="description">
@@ -153,7 +166,9 @@ final class KML_Admin {
 		}
 		check_admin_referer( 'kml_start_index' );
 
-		KML_Indexer::start_index();
+		if ( ! KML_Indexer::start_index() ) {
+			wp_die( esc_html__( 'The index could not be started. Another worker may be running, the database lock may be unavailable, or the root folder may not be readable.', 'kuhmann-midi-library' ) );
+		}
 
 		wp_safe_redirect( admin_url( 'options-general.php?page=kuhmann-midi-library&kml_index_started=1' ) );
 		exit;

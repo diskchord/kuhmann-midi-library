@@ -40,7 +40,7 @@ Source: [https://github.com/diskchord/kuhmann-midi-library](https://github.com/d
 4. Set **Root folder (server path)** to the absolute path of the MIDI library.
 5. Optionally set **Public URL base** if the same folder is available over HTTP.
 6. Save settings.
-7. Click **Start / Rebuild Index**.
+7. Click **Start / Resume Index**.
 
 After activation, WordPress rewrite rules are flushed. If routes do not resolve, visit **Settings > Permalinks** and save once.
 
@@ -75,6 +75,12 @@ Indexed posts are retained in the admin. Restoring a file at its indexed path ma
 ### Batch Size
 
 The indexer processes files in batches through WP-Cron. Increase the batch size for faster indexing on capable servers, or lower it if the server hits timeouts.
+
+Each batch saves the current directory and its last examined filename along with the remaining directory queue. Large directories continue in the next batch, including subdirectories encountered after the file limit. Directory symlinks are skipped to prevent cycles and traversal outside the library. Files added before a saved filename cursor are picked up by the next full scan.
+
+Unchanged entries are not saved: repeated scans leave post modification dates intact and avoid redundant metadata and folder assignments. File metadata changes are written independently of post fields. Custom excerpts, post content, and existing view/download counts are preserved. Author and folder-term lookups are cached within each batch.
+
+Cron, manual starts, and WP-CLI share a nonblocking MySQL/MariaDB advisory lock scoped to the WordPress site's database and options table. WP-CLI holds it for the entire command. Starting an active scan resumes its checkpoint instead of resetting it; a competing worker does no indexing work. The database releases ownership when the worker's connection closes, so a subsequent tick can replay an interrupted batch. This requires a normal connection to a single primary database with advisory-lock support; database proxies or custom database drop-ins must preserve that connection affinity. No expiring lease can admit a second worker while the first is merely slow. See [MySQL locking functions](https://dev.mysql.com/doc/refman/8.0/en/locking-functions.html).
 
 ## Usage
 
@@ -147,6 +153,8 @@ Show indexer status:
 wp kml status
 ```
 
+Status includes the current or last run ID and `stats`: start/finish timestamps, completed ticks and directories, examined MIDI files, inserted posts, updated posts, unchanged entries, metadata writes, folder-assignment writes, skipped files, and errors. `updated` counts post saves only; metadata-only changes appear under `metadata_writes`. The settings page shows the write totals, and WP-CLI reports progress and final statistics. Counters and the queue are saved together after each completed batch; writes made before an interrupted batch's checkpoint may be observed as unchanged when that batch is replayed. WP-CLI exits with an error if locking fails or the completed scan reports errors.
+
 ## Search Indexing and Snippets
 
 Published MIDI entries, the `/midi/` archive, and folder archives are public WordPress pages. The plugin does not set or override `noindex`. Remove any library-specific `noindex` rules in site snippets, and check **Settings > Reading > Discourage search engines from indexing this site** and your SEO plugin's visibility settings for **MIDI Files** and **Folders**.
@@ -193,6 +201,10 @@ The plugin ships default templates in `public/templates/`. Override them by copy
 Run the dependency-free SEO regression checks with `php tests/seo.php`, `php tests/seo.php yoast`, and `php tests/seo.php rank-math`. These use WordPress stubs; also inspect rendered pages in the target WordPress installation after deployment.
 
 Run listing and sitemap exclusion checks with `php tests/availability.php`.
+
+Run indexer regressions with `php tests/indexer.php`. These cover complete traversal across file/directory limits, unchanged rescans and modification dates, selective writes, lookup caches, legacy queues, CLI/cron exclusion, and interrupted-batch recovery using WordPress/database stubs.
+
+For live database lock checks, run `KML_TEST_MYSQL_SOCKET=/path/to/test/mysql.sock php tests/indexer-lock.php` against an isolated MySQL/MariaDB server with `mysqli` enabled. Optional `KML_TEST_MYSQL_USER` and `KML_TEST_MYSQL_PASSWORD` select credentials (defaults: `root` and an empty password). The test creates no tables; it checks contention between separate processes, site isolation, automatic recovery after SIGKILL, and ownership loss after reconnecting.
 
 Run local player markup and retired-upload checks with `php tests/player-shortcode.php`.
 
